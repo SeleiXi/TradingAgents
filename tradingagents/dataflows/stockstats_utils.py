@@ -2,12 +2,14 @@ import time
 import logging
 
 import pandas as pd
-import yfinance as yf
+from .yfinance_compat import fetch_chart_dataframe, patch_yfinance_cookie_workaround
 from yfinance.exceptions import YFRateLimitError
 from stockstats import wrap
 from typing import Annotated
 import os
 from .config import get_config
+
+patch_yfinance_cookie_workaround()
 
 logger = logging.getLogger(__name__)
 
@@ -69,18 +71,18 @@ def load_ohlcv(symbol: str, curr_date: str) -> pd.DataFrame:
     if os.path.exists(data_file):
         data = pd.read_csv(data_file, on_bad_lines="skip")
     else:
-        data = yf_retry(lambda: yf.download(
-            symbol,
-            start=start_str,
-            end=end_str,
-            multi_level_index=False,
-            progress=False,
-            auto_adjust=True,
-        ))
+        data = fetch_chart_dataframe(symbol, start_str, end_str, adjusted=True)
         data = data.reset_index()
         data.to_csv(data_file, index=False)
 
     data = _clean_dataframe(data)
+    if data.empty:
+        data = fetch_chart_dataframe(symbol, start_str, end_str, adjusted=True)
+        data = data.reset_index()
+        data.to_csv(data_file, index=False)
+        data = _clean_dataframe(data)
+
+    data["Date"] = data["Date"].dt.normalize()
 
     # Filter to curr_date to prevent look-ahead bias in backtesting
     data = data[data["Date"] <= curr_date_dt]

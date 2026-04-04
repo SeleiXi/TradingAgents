@@ -124,6 +124,7 @@ TradingAgents supports multiple LLM providers. Set the API key for your chosen p
 
 ```bash
 export OPENAI_API_KEY=...          # OpenAI (GPT)
+export DEEPSEEK_API_KEY=...        # DeepSeek (OpenAI-compatible)
 export GOOGLE_API_KEY=...          # Google (Gemini)
 export ANTHROPIC_API_KEY=...       # Anthropic (Claude)
 export XAI_API_KEY=...             # xAI (Grok)
@@ -137,6 +138,10 @@ Alternatively, copy `.env.example` to `.env` and fill in your keys:
 ```bash
 cp .env.example .env
 ```
+
+If your environment has trouble with Yahoo Finance's default cookie bootstrap (`fc.yahoo.com`), this fork includes a compatibility fallback that reuses Yahoo's consent flow and direct Finance endpoints so `yfinance`-backed data retrieval can continue without changing your config.
+
+By default, this fork also bypasses OS-level proxy settings for DeepSeek and Yahoo requests to avoid local proxy TLS EOF issues. Set `TRADINGAGENTS_HTTP_TRUST_ENV=1` if you explicitly want these requests to inherit your system/environment proxy configuration.
 
 ### CLI Usage
 
@@ -165,7 +170,7 @@ An interface will appear showing results as they load, letting you track the age
 
 ### Implementation Details
 
-We built TradingAgents with LangGraph to ensure flexibility and modularity. The framework supports multiple LLM providers: OpenAI, Google, Anthropic, xAI, OpenRouter, and Ollama.
+We built TradingAgents with LangGraph to ensure flexibility and modularity. The framework supports multiple LLM providers: OpenAI, DeepSeek, Google, Anthropic, xAI, OpenRouter, and Ollama.
 
 ### Python Usage
 
@@ -189,7 +194,7 @@ from tradingagents.graph.trading_graph import TradingAgentsGraph
 from tradingagents.default_config import DEFAULT_CONFIG
 
 config = DEFAULT_CONFIG.copy()
-config["llm_provider"] = "openai"        # openai, google, anthropic, xai, openrouter, ollama
+config["llm_provider"] = "openai"        # openai, deepseek, google, anthropic, xai, openrouter, ollama
 config["deep_think_llm"] = "gpt-5.4"     # Model for complex reasoning
 config["quick_think_llm"] = "gpt-5.4-mini" # Model for quick tasks
 config["max_debate_rounds"] = 2
@@ -197,6 +202,13 @@ config["max_debate_rounds"] = 2
 ta = TradingAgentsGraph(debug=True, config=config)
 _, decision = ta.propagate("NVDA", "2026-01-15")
 print(decision)
+```
+
+For a DeepSeek OpenAI-compatible example, run:
+
+```bash
+python smoke_test_deepseek.py
+python main_deepseek.py
 ```
 
 See `tradingagents/default_config.py` for all configuration options.

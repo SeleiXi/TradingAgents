@@ -1,6 +1,7 @@
 # TradingAgents/graph/trading_graph.py
 
 import os
+import sys
 from pathlib import Path
 import json
 from datetime import date
@@ -209,7 +210,7 @@ class TradingAgentsGraph:
                 if len(chunk["messages"]) == 0:
                     pass
                 else:
-                    chunk["messages"][-1].pretty_print()
+                    self._safe_pretty_print(chunk["messages"][-1])
                     trace.append(chunk)
 
             final_state = trace[-1]
@@ -268,6 +269,19 @@ class TradingAgentsGraph:
             encoding="utf-8",
         ) as f:
             json.dump(self.log_states_dict, f, indent=4)
+
+    @staticmethod
+    def _safe_pretty_print(message) -> None:
+        """Pretty print without crashing on narrow Windows console encodings."""
+        try:
+            message.pretty_print()
+        except UnicodeEncodeError:
+            text = message.pretty_repr(html=False)
+            encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+            safe_text = text.encode(encoding, errors="replace").decode(
+                encoding, errors="replace"
+            )
+            print(safe_text)
 
     def reflect_and_remember(self, returns_losses):
         """Reflect on decisions and update memory based on returns."""

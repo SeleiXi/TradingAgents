@@ -23,6 +23,16 @@ MODEL_OPTIONS: ProviderModeOptions = {
             ("GPT-5.4 Pro - Most capable, expensive ($30/$180 per 1M tokens)", "gpt-5.4-pro"),
         ],
     },
+    "deepseek": {
+        "quick": [
+            ("DeepSeek Chat - Fast non-thinking mode", "deepseek-chat"),
+            ("DeepSeek Reasoner - Thinking mode", "deepseek-reasoner"),
+        ],
+        "deep": [
+            ("DeepSeek Reasoner - Thinking mode", "deepseek-reasoner"),
+            ("DeepSeek Chat - Fast non-thinking mode", "deepseek-chat"),
+        ],
+    },
     "anthropic": {
         "quick": [
             ("Claude Sonnet 4.6 - Best speed and intelligence balance", "claude-sonnet-4-6"),

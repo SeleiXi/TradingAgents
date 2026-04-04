@@ -1,10 +1,10 @@
 """yfinance-based news data fetching functions."""
 
-import yfinance as yf
+from .yfinance_compat import patch_yfinance_cookie_workaround, search_news
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
 
-from .stockstats_utils import yf_retry
+patch_yfinance_cookie_workaround()
 
 
 def _extract_article_data(article: dict) -> dict:
@@ -65,8 +65,7 @@ def get_news_yfinance(
         Formatted string containing news articles
     """
     try:
-        stock = yf.Ticker(ticker)
-        news = yf_retry(lambda: stock.get_news(count=20))
+        news = search_news(ticker, news_count=20, quotes_count=1)
 
         if not news:
             return f"No news found for {ticker}"
@@ -133,25 +132,20 @@ def get_global_news_yfinance(
 
     try:
         for query in search_queries:
-            search = yf_retry(lambda q=query: yf.Search(
-                query=q,
-                news_count=limit,
-                enable_fuzzy_query=True,
-            ))
+            query_news = search_news(query, news_count=limit, quotes_count=0)
 
-            if search.news:
-                for article in search.news:
-                    # Handle both flat and nested structures
-                    if "content" in article:
-                        data = _extract_article_data(article)
-                        title = data["title"]
-                    else:
-                        title = article.get("title", "")
+            for article in query_news:
+                # Handle both flat and nested structures
+                if "content" in article:
+                    data = _extract_article_data(article)
+                    title = data["title"]
+                else:
+                    title = article.get("title", "")
 
-                    # Deduplicate by title
-                    if title and title not in seen_titles:
-                        seen_titles.add(title)
-                        all_news.append(article)
+                # Deduplicate by title
+                if title and title not in seen_titles:
+                    seen_titles.add(title)
+                    all_news.append(article)
 
             if len(all_news) >= limit:
                 break

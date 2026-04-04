@@ -1,9 +1,18 @@
 from typing import Annotated
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
-import yfinance as yf
+import pandas as pd
+from .yfinance_compat import (
+    _extract_scalar,
+    fetch_chart_dataframe,
+    patch_yfinance_cookie_workaround,
+    quote_summary_result,
+    statement_module_to_frame,
+)
 import os
-from .stockstats_utils import StockstatsUtils, _clean_dataframe, yf_retry, load_ohlcv, filter_financials_by_date
+from .stockstats_utils import StockstatsUtils, load_ohlcv, filter_financials_by_date
+
+patch_yfinance_cookie_workaround()
 
 def get_YFin_data_online(
     symbol: Annotated[str, "ticker symbol of the company"],
@@ -14,11 +23,7 @@ def get_YFin_data_online(
     datetime.strptime(start_date, "%Y-%m-%d")
     datetime.strptime(end_date, "%Y-%m-%d")
 
-    # Create ticker object
-    ticker = yf.Ticker(symbol.upper())
-
-    # Fetch historical data for the specified date range
-    data = yf_retry(lambda: ticker.history(start=start_date, end=end_date))
+    data = fetch_chart_dataframe(symbol, start_date, end_date, adjusted=False)
 
     # Check if data is empty
     if data.empty:
@@ -248,43 +253,64 @@ def get_fundamentals(
     ticker: Annotated[str, "ticker symbol of the company"],
     curr_date: Annotated[str, "current date (not used for yfinance)"] = None
 ):
-    """Get company fundamentals overview from yfinance."""
+    """Get company fundamentals overview from Yahoo quoteSummary."""
     try:
-        ticker_obj = yf.Ticker(ticker.upper())
-        info = yf_retry(lambda: ticker_obj.info)
-
-        if not info:
+        modules = quote_summary_result(
+            ticker,
+            "price,summaryProfile,summaryDetail,defaultKeyStatistics,financialData",
+        )
+        if not modules:
             return f"No fundamentals data found for symbol '{ticker}'"
 
+        price = modules.get("price", {})
+        profile = modules.get("summaryProfile", {})
+        detail = modules.get("summaryDetail", {})
+        stats = modules.get("defaultKeyStatistics", {})
+        financial = modules.get("financialData", {})
+
+        def pick(*candidates):
+            for source_name, key in candidates:
+                source = {
+                    "price": price,
+                    "profile": profile,
+                    "detail": detail,
+                    "stats": stats,
+                    "financial": financial,
+                }[source_name]
+                value = _extract_scalar(source.get(key))
+                if value is not None:
+                    return value
+            return None
+
         fields = [
-            ("Name", info.get("longName")),
-            ("Sector", info.get("sector")),
-            ("Industry", info.get("industry")),
-            ("Market Cap", info.get("marketCap")),
-            ("PE Ratio (TTM)", info.get("trailingPE")),
-            ("Forward PE", info.get("forwardPE")),
-            ("PEG Ratio", info.get("pegRatio")),
-            ("Price to Book", info.get("priceToBook")),
-            ("EPS (TTM)", info.get("trailingEps")),
-            ("Forward EPS", info.get("forwardEps")),
-            ("Dividend Yield", info.get("dividendYield")),
-            ("Beta", info.get("beta")),
-            ("52 Week High", info.get("fiftyTwoWeekHigh")),
-            ("52 Week Low", info.get("fiftyTwoWeekLow")),
-            ("50 Day Average", info.get("fiftyDayAverage")),
-            ("200 Day Average", info.get("twoHundredDayAverage")),
-            ("Revenue (TTM)", info.get("totalRevenue")),
-            ("Gross Profit", info.get("grossProfits")),
-            ("EBITDA", info.get("ebitda")),
-            ("Net Income", info.get("netIncomeToCommon")),
-            ("Profit Margin", info.get("profitMargins")),
-            ("Operating Margin", info.get("operatingMargins")),
-            ("Return on Equity", info.get("returnOnEquity")),
-            ("Return on Assets", info.get("returnOnAssets")),
-            ("Debt to Equity", info.get("debtToEquity")),
-            ("Current Ratio", info.get("currentRatio")),
-            ("Book Value", info.get("bookValue")),
-            ("Free Cash Flow", info.get("freeCashflow")),
+            ("Name", pick(("price", "longName"), ("price", "shortName"))),
+            ("Sector", pick(("profile", "sector"))),
+            ("Industry", pick(("profile", "industry"))),
+            ("Market Cap", pick(("price", "marketCap"))),
+            ("PE Ratio (TTM)", pick(("detail", "trailingPE"))),
+            ("Forward PE", pick(("detail", "forwardPE"), ("stats", "forwardPE"))),
+            ("PEG Ratio", pick(("detail", "pegRatio"))),
+            ("Price to Book", pick(("stats", "priceToBook"))),
+            ("EPS (TTM)", pick(("stats", "trailingEps"))),
+            ("Forward EPS", pick(("stats", "forwardEps"))),
+            ("Dividend Yield", pick(("detail", "dividendYield"))),
+            ("Beta", pick(("detail", "beta"))),
+            ("52 Week High", pick(("detail", "fiftyTwoWeekHigh"))),
+            ("52 Week Low", pick(("detail", "fiftyTwoWeekLow"))),
+            ("50 Day Average", pick(("detail", "fiftyDayAverage"))),
+            ("200 Day Average", pick(("detail", "twoHundredDayAverage"))),
+            ("Revenue (TTM)", pick(("financial", "totalRevenue"))),
+            ("Gross Profit", pick(("financial", "grossProfits"))),
+            ("EBITDA", pick(("financial", "ebitda"))),
+            ("Net Income", pick(("financial", "netIncomeToCommon"))),
+            ("Profit Margin", pick(("financial", "profitMargins"))),
+            ("Operating Margin", pick(("financial", "operatingMargins"))),
+            ("Return on Equity", pick(("financial", "returnOnEquity"))),
+            ("Return on Assets", pick(("financial", "returnOnAssets"))),
+            ("Debt to Equity", pick(("financial", "debtToEquity"))),
+            ("Current Ratio", pick(("financial", "currentRatio"))),
+            ("Book Value", pick(("stats", "bookValue"))),
+            ("Free Cash Flow", pick(("financial", "freeCashflow"))),
         ]
 
         lines = []
@@ -306,16 +332,38 @@ def get_balance_sheet(
     freq: Annotated[str, "frequency of data: 'annual' or 'quarterly'"] = "quarterly",
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None
 ):
-    """Get balance sheet data from yfinance."""
+    """Get balance sheet data from Yahoo quoteSummary."""
     try:
-        ticker_obj = yf.Ticker(ticker.upper())
-
-        if freq.lower() == "quarterly":
-            data = yf_retry(lambda: ticker_obj.quarterly_balance_sheet)
-        else:
-            data = yf_retry(lambda: ticker_obj.balance_sheet)
+        module_name = (
+            "balanceSheetHistoryQuarterly"
+            if freq.lower() == "quarterly"
+            else "balanceSheetHistory"
+        )
+        payload = quote_summary_result(ticker, module_name)
+        data = statement_module_to_frame(payload.get(module_name, {}))
 
         data = filter_financials_by_date(data, curr_date)
+        if data.empty and freq.lower() == "quarterly":
+            payload = quote_summary_result(ticker, "balanceSheetHistory")
+            data = statement_module_to_frame(payload.get("balanceSheetHistory", {}))
+            data = filter_financials_by_date(data, curr_date)
+        if data.empty:
+            snapshot = quote_summary_result(
+                ticker,
+                "price,defaultKeyStatistics,financialData",
+            )
+            stats = snapshot.get("defaultKeyStatistics", {})
+            financial = snapshot.get("financialData", {})
+            rows = {
+                "cash": _extract_scalar(financial.get("totalCash")),
+                "totalDebt": _extract_scalar(financial.get("totalDebt")),
+                "debtToEquity": _extract_scalar(financial.get("debtToEquity")),
+                "currentRatio": _extract_scalar(financial.get("currentRatio")),
+                "bookValue": _extract_scalar(stats.get("bookValue")),
+            }
+            rows = {k: v for k, v in rows.items() if v is not None}
+            if rows:
+                data = pd.DataFrame.from_dict({"latest": rows}, orient="columns")
 
         if data.empty:
             return f"No balance sheet data found for symbol '{ticker}'"
@@ -338,16 +386,21 @@ def get_cashflow(
     freq: Annotated[str, "frequency of data: 'annual' or 'quarterly'"] = "quarterly",
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None
 ):
-    """Get cash flow data from yfinance."""
+    """Get cash flow data from Yahoo quoteSummary."""
     try:
-        ticker_obj = yf.Ticker(ticker.upper())
-
-        if freq.lower() == "quarterly":
-            data = yf_retry(lambda: ticker_obj.quarterly_cashflow)
-        else:
-            data = yf_retry(lambda: ticker_obj.cashflow)
+        module_name = (
+            "cashflowStatementHistoryQuarterly"
+            if freq.lower() == "quarterly"
+            else "cashflowStatementHistory"
+        )
+        payload = quote_summary_result(ticker, module_name)
+        data = statement_module_to_frame(payload.get(module_name, {}))
 
         data = filter_financials_by_date(data, curr_date)
+        if data.empty and freq.lower() == "quarterly":
+            payload = quote_summary_result(ticker, "cashflowStatementHistory")
+            data = statement_module_to_frame(payload.get("cashflowStatementHistory", {}))
+            data = filter_financials_by_date(data, curr_date)
 
         if data.empty:
             return f"No cash flow data found for symbol '{ticker}'"
@@ -370,16 +423,21 @@ def get_income_statement(
     freq: Annotated[str, "frequency of data: 'annual' or 'quarterly'"] = "quarterly",
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None
 ):
-    """Get income statement data from yfinance."""
+    """Get income statement data from Yahoo quoteSummary."""
     try:
-        ticker_obj = yf.Ticker(ticker.upper())
-
-        if freq.lower() == "quarterly":
-            data = yf_retry(lambda: ticker_obj.quarterly_income_stmt)
-        else:
-            data = yf_retry(lambda: ticker_obj.income_stmt)
+        module_name = (
+            "incomeStatementHistoryQuarterly"
+            if freq.lower() == "quarterly"
+            else "incomeStatementHistory"
+        )
+        payload = quote_summary_result(ticker, module_name)
+        data = statement_module_to_frame(payload.get(module_name, {}))
 
         data = filter_financials_by_date(data, curr_date)
+        if data.empty and freq.lower() == "quarterly":
+            payload = quote_summary_result(ticker, "incomeStatementHistory")
+            data = statement_module_to_frame(payload.get("incomeStatementHistory", {}))
+            data = filter_financials_by_date(data, curr_date)
 
         if data.empty:
             return f"No income statement data found for symbol '{ticker}'"
@@ -400,12 +458,26 @@ def get_income_statement(
 def get_insider_transactions(
     ticker: Annotated[str, "ticker symbol of the company"]
 ):
-    """Get insider transactions data from yfinance."""
+    """Get insider transactions data from Yahoo quoteSummary."""
     try:
-        ticker_obj = yf.Ticker(ticker.upper())
-        data = yf_retry(lambda: ticker_obj.insider_transactions)
-        
-        if data is None or data.empty:
+        payload = quote_summary_result(ticker, "insiderTransactions")
+        transactions = payload.get("insiderTransactions", {}).get("transactions", [])
+        data = pd.DataFrame(
+            [
+                {
+                    "Date": _extract_scalar(tx.get("startDate")),
+                    "Insider": tx.get("filerName"),
+                    "Relation": tx.get("filerRelation"),
+                    "Shares": _extract_scalar(tx.get("shares")),
+                    "Value": _extract_scalar(tx.get("value")),
+                    "Ownership": tx.get("ownership"),
+                    "Description": tx.get("transactionText"),
+                }
+                for tx in transactions
+            ]
+        )
+
+        if data.empty:
             return f"No insider transactions data found for symbol '{ticker}'"
             
         # Convert to CSV string for consistency with other functions

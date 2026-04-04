@@ -6,6 +6,7 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 import httpx
+from langchain_core.language_models.chat_models import agenerate_from_stream, generate_from_stream
 
 from .base_client import BaseLLMClient
 from .openai_client import NormalizedChatOpenAI, _PASSTHROUGH_KWARGS
@@ -15,6 +16,7 @@ from .validators import validate_model
 DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 DEFAULT_CODEX_AUTH_PATH = Path.home() / ".codex" / "auth.json"
 DEFAULT_CODEX_PROXY = "http://127.0.0.1:17890"
+DEFAULT_CODEX_INSTRUCTIONS = "You are a helpful investment analysis assistant."
 
 
 def load_codex_access_token(auth_path: Optional[str] = None) -> str:
@@ -70,6 +72,41 @@ def _build_proxy_clients() -> dict[str, Any]:
     }
 
 
+class NormalizedChatCodexOpenAI(NormalizedChatOpenAI):
+    """ChatOpenAI variant compatible with the Codex ChatGPT endpoint."""
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+
+        instructions = []
+        filtered_input = []
+        for item in payload.get("input", []):
+            role = item.get("role")
+            content = item.get("content")
+            if role in {"system", "developer"}:
+                if isinstance(content, str) and content.strip():
+                    instructions.append(content.strip())
+                continue
+            filtered_input.append(item)
+
+        payload["input"] = filtered_input or payload.get("input", [])
+        payload["instructions"] = "\n\n".join(instructions) or self.model_kwargs.get(
+            "instructions", DEFAULT_CODEX_INSTRUCTIONS
+        )
+        payload["store"] = False
+        return payload
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return generate_from_stream(
+            self._stream_responses(messages, stop=stop, run_manager=run_manager, **kwargs)
+        )
+
+    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        return await agenerate_from_stream(
+            self._astream_responses(messages, stop=stop, run_manager=run_manager, **kwargs)
+        )
+
+
 class CodexClient(BaseLLMClient):
     """Client for ChatGPT/Codex-authenticated OpenAI models."""
 
@@ -101,7 +138,7 @@ class CodexClient(BaseLLMClient):
             if key in self.kwargs:
                 llm_kwargs[key] = self.kwargs[key]
 
-        return NormalizedChatOpenAI(**llm_kwargs)
+        return NormalizedChatCodexOpenAI(**llm_kwargs)
 
     def validate_model(self) -> bool:
         """Validate model for Codex-authenticated OpenAI access."""

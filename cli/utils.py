@@ -1,3 +1,4 @@
+import subprocess
 import questionary
 from typing import List, Optional, Tuple, Dict
 
@@ -174,17 +175,42 @@ def select_openrouter_model() -> str:
     return choice
 
 
+def fetch_copilot_models() -> List[Tuple[str, str]]:
+    """Fetch available models from the GitHub Copilot inference API."""
+    from tradingagents.llm_clients.copilot_client import list_copilot_models
+
+    console.print("[dim]Fetching available Copilot models...[/dim]")
+    models = list_copilot_models()
+    if not models:
+        console.print("[yellow]Warning: Could not fetch Copilot models.[/yellow]")
+    return models
+
+
+def _get_model_choices(provider: str, mode: str) -> List[Tuple[str, str]]:
+    """Return model choices for the selected provider and mode."""
+    if provider.lower() == "copilot":
+        options = fetch_copilot_models()
+        if not options:
+            console.print("[red]No Copilot models available. Exiting...[/red]")
+            exit(1)
+        return options
+
+    return get_model_options(provider, mode)
+
+
 def select_shallow_thinking_agent(provider) -> str:
     """Select shallow thinking llm engine using an interactive selection."""
 
     if provider.lower() == "openrouter":
         return select_openrouter_model()
 
+    options = _get_model_choices(provider, "quick")
+
     choice = questionary.select(
         "Select Your [Quick-Thinking LLM Engine]:",
         choices=[
             questionary.Choice(display, value=value)
-            for display, value in get_model_options(provider, "quick")
+            for display, value in options
         ],
         instruction="\n- Use arrow keys to navigate\n- Press Enter to select",
         style=questionary.Style(
@@ -211,11 +237,13 @@ def select_deep_thinking_agent(provider) -> str:
     if provider.lower() == "openrouter":
         return select_openrouter_model()
 
+    options = _get_model_choices(provider, "deep")
+
     choice = questionary.select(
         "Select Your [Deep-Thinking LLM Engine]:",
         choices=[
             questionary.Choice(display, value=value)
-            for display, value in get_model_options(provider, "deep")
+            for display, value in options
         ],
         instruction="\n- Use arrow keys to navigate\n- Press Enter to select",
         style=questionary.Style(
@@ -241,6 +269,7 @@ def select_llm_provider() -> tuple[str, str | None]:
         ("Anthropic", "https://api.anthropic.com/"),
         ("xAI", "https://api.x.ai/v1"),
         ("Openrouter", "https://openrouter.ai/api/v1"),
+        ("Copilot", None),  # resolved dynamically from GitHub
         ("Ollama", "http://localhost:11434/v1"),
     ]
     
@@ -261,13 +290,57 @@ def select_llm_provider() -> tuple[str, str | None]:
     ).ask()
     
     if choice is None:
-        console.print("\n[red]no OpenAI backend selected. Exiting...[/red]")
+        console.print("\n[red]No LLM provider selected. Exiting...[/red]")
         exit(1)
     
     display_name, url = choice
     print(f"You selected: {display_name}\tURL: {url}")
 
     return display_name, url
+
+
+def perform_copilot_oauth() -> bool:
+    """Ensure the user is authenticated with the GitHub CLI for Copilot."""
+    from tradingagents.llm_clients.copilot_client import check_copilot_auth, get_github_token
+
+    token = get_github_token()
+    if token and check_copilot_auth():
+        console.print("[green]Authenticated with GitHub Copilot[/green]")
+        return True
+
+    if token:
+        console.print(
+            "[yellow]GitHub CLI is authenticated, but Copilot access could not be verified.[/yellow]"
+        )
+    else:
+        console.print(
+            "[yellow]No GitHub token found.[/yellow] "
+            "You need to authenticate to use GitHub Copilot."
+        )
+
+    should_login = questionary.confirm("Run `gh auth login` now?", default=True).ask()
+    if not should_login:
+        console.print("[red]GitHub authentication skipped. Exiting...[/red]")
+        return False
+
+    try:
+        result = subprocess.run(["gh", "auth", "login"])
+    except FileNotFoundError:
+        console.print("[red]Error: `gh` command not found. Please install the GitHub CLI.[/red]")
+        return False
+
+    if result.returncode != 0:
+        console.print("[red]`gh auth login` failed.[/red]")
+        return False
+
+    if check_copilot_auth():
+        console.print("[green]Authenticated with GitHub Copilot[/green]")
+        return True
+
+    console.print(
+        "[red]Could not retrieve token or verify Copilot access after login.[/red]"
+    )
+    return False
 
 
 def ask_openai_reasoning_effort() -> str:

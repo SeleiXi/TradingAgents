@@ -555,6 +555,16 @@ def get_user_selections():
     )
     selected_llm_provider, backend_url = select_llm_provider()
 
+    if selected_llm_provider.lower() == "copilot":
+        console.print(
+            create_question_box(
+                "Step 6b: Copilot Auth",
+                "Authenticate with the GitHub CLI to use GitHub Copilot",
+            )
+        )
+        if not perform_copilot_oauth():
+            exit(1)
+
     # Step 7: Thinking agents
     console.print(
         create_question_box(

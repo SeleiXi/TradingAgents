@@ -8,20 +8,29 @@ ModelOption = Tuple[str, str]
 ProviderModeOptions = Dict[str, Dict[str, List[ModelOption]]]
 
 
+_OPENAI_QUICK: List[ModelOption] = [
+    ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
+    ("GPT-5.4 Nano - Cheapest, high-volume tasks", "gpt-5.4-nano"),
+    ("GPT-5.4 - Latest frontier, 1M context", "gpt-5.4"),
+    ("GPT-4.1 - Smartest non-reasoning model", "gpt-4.1"),
+]
+
+_OPENAI_DEEP: List[ModelOption] = [
+    ("GPT-5.4 - Latest frontier, 1M context", "gpt-5.4"),
+    ("GPT-5.2 - Strong reasoning, cost-effective", "gpt-5.2"),
+    ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
+    ("GPT-5.4 Pro - Most capable, expensive ($30/$180 per 1M tokens)", "gpt-5.4-pro"),
+]
+
+
 MODEL_OPTIONS: ProviderModeOptions = {
     "openai": {
-        "quick": [
-            ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
-            ("GPT-5.4 Nano - Cheapest, high-volume tasks", "gpt-5.4-nano"),
-            ("GPT-5.4 - Latest frontier, 1M context", "gpt-5.4"),
-            ("GPT-4.1 - Smartest non-reasoning model", "gpt-4.1"),
-        ],
-        "deep": [
-            ("GPT-5.4 - Latest frontier, 1M context", "gpt-5.4"),
-            ("GPT-5.2 - Strong reasoning, cost-effective", "gpt-5.2"),
-            ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
-            ("GPT-5.4 Pro - Most capable, expensive ($30/$180 per 1M tokens)", "gpt-5.4-pro"),
-        ],
+        "quick": _OPENAI_QUICK,
+        "deep": _OPENAI_DEEP,
+    },
+    "codex": {
+        "quick": _OPENAI_QUICK,
+        "deep": _OPENAI_DEEP,
     },
     "anthropic": {
         "quick": [

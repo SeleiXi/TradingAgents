@@ -6,18 +6,18 @@ from .model_catalog import get_known_models
 VALID_MODELS = {
     provider: models
     for provider, models in get_known_models().items()
-    if provider not in ("ollama", "openrouter", "copilot")
+    if provider not in ("codex", "ollama", "openrouter", "copilot")
 }
 
 
 def validate_model(provider: str, model: str) -> bool:
     """Check if model name is valid for the given provider.
 
-    For ollama, openrouter, copilot - any model is accepted.
+    For codex, ollama, openrouter, copilot - any model is accepted.
     """
     provider_lower = provider.lower()
 
-    if provider_lower in ("ollama", "openrouter", "copilot"):
+    if provider_lower in ("codex", "ollama", "openrouter", "copilot"):
         return True
 
     if provider_lower not in VALID_MODELS:

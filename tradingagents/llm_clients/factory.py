@@ -2,6 +2,7 @@ from typing import Optional
 
 from .base_client import BaseLLMClient
 from .openai_client import OpenAIClient
+from .codex_client import CodexClient
 from .copilot_client import CopilotClient
 from .anthropic_client import AnthropicClient
 from .google_client import GoogleClient
@@ -16,7 +17,7 @@ def create_llm_client(
     """Create an LLM client for the specified provider.
 
     Args:
-        provider: LLM provider (openai, anthropic, google, xai, ollama, openrouter, copilot)
+        provider: LLM provider (openai, codex, anthropic, google, xai, ollama, openrouter, copilot)
         model: Model name/identifier
         base_url: Optional base URL for API endpoint
         **kwargs: Additional provider-specific arguments
@@ -34,6 +35,9 @@ def create_llm_client(
         ValueError: If provider is not supported
     """
     provider_lower = provider.lower()
+
+    if provider_lower == "codex":
+        return CodexClient(model, base_url, provider=provider_lower, **kwargs)
 
     if provider_lower == "copilot":
         return CopilotClient(model, base_url, **kwargs)

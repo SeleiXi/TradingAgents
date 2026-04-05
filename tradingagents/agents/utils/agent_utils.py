@@ -34,6 +34,18 @@ def get_language_instruction() -> str:
     return f" Write your entire response in {lang}."
 
 
+def build_custom_prompt_context(custom_prompt: str | None) -> str:
+    """Format optional run-specific instructions supplied by the user."""
+    prompt = (custom_prompt or "").strip()
+    if not prompt:
+        return ""
+    return (
+        "Additional user instructions for this run:\n"
+        f"{prompt}\n"
+        "Treat these as explicit strategy constraints and address them directly in your analysis, trade plan, and final recommendation."
+    )
+
+
 def build_instrument_context(ticker: str) -> str:
     """Describe the exact instrument so agents preserve exchange-qualified tickers."""
     return (

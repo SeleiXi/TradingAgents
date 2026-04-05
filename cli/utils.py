@@ -77,6 +77,25 @@ def get_analysis_date() -> str:
     return date.strip()
 
 
+def ask_custom_prompt() -> str:
+    """Prompt for optional run-specific instructions."""
+    custom_prompt = questionary.text(
+        "Optional custom prompt for this run (examples: short-term swing trade, long-term holding, only new positions, focus on earnings and capex):",
+        default="",
+        style=questionary.Style(
+            [
+                ("text", "fg:green"),
+                ("highlighted", "noinherit"),
+            ]
+        ),
+    ).ask()
+
+    if custom_prompt is None:
+        return ""
+
+    return custom_prompt.strip()
+
+
 def select_analysts() -> List[AnalystType]:
     """Select analysts using an interactive checkbox."""
     choices = questionary.checkbox(
